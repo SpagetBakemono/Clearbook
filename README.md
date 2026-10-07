@@ -14,8 +14,13 @@ spending and income by category, and your balance over time.
 
 1. Download **Clearbook-mac.zip** and double-click it to unzip.
 2. Drag **Clearbook** into your **Applications** folder.
-3. **First time only:** right-click Clearbook → **Open** → **Open**. (It
-   isn't from the App Store, so macOS asks once.)
+3. **First time only.** Clearbook isn't from the App Store, so macOS
+   blocks it once:
+   - Double-click Clearbook. macOS says it can't verify it; click **Done**.
+   - Open **System Settings → Privacy & Security**, scroll down, and click
+     **Open Anyway** next to "Clearbook was blocked". Confirm with your
+     password or Touch ID.
+   - After that, it opens normally.
 
 Clearbook opens in your web browser. It runs in the background while you
 use it. Click **Quit** at the top right to stop it. Open it again any time
