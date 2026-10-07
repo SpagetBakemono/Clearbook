@@ -14,6 +14,7 @@ import pytest
 
 _tmp = tempfile.mkdtemp()
 DB_PATH = os.path.join(_tmp, "test.db")
+os.environ["CLEARBOOK_LOCAL"] = "0"  # exercise the multi-user code (local mode has no login)
 os.environ["DATABASE_URL"] = f"sqlite:///{DB_PATH}"
 os.environ["SESSION_SECRET"] = "test-secret-" + "x" * 40
 from cryptography.fernet import Fernet  # noqa: E402

@@ -20,11 +20,19 @@
       <a href="/accounts" {{ 'class=active' if _path.startswith('/accounts') }}>Accounts</a>
       <a href="/manual" {{ 'class=active' if _path.startswith('/manual') or _path.startswith('/transactions') }}>Manual</a>
       {% if request.state.user is defined %}
+      {% if is_local() %}
+      <form method="post" action="/quit" class="topbar-user"
+            onsubmit='return confirm({{ "Quit Clearbook? Your data is saved; bank sync pauses until you open it again."|tojson }});'>
+        {% include "_theme_toggle.html" %}
+        <button type="submit" title="Stop Clearbook running on this Mac">Quit</button>
+      </form>
+      {% else %}
       <form method="post" action="/logout" class="topbar-user">
         {% include "_theme_toggle.html" %}
         {% if not request.state.user.is_demo %}<span title="Logged in">{{ request.state.user.email }}</span>{% endif %}
         <button type="submit">{{ "Exit demo" if request.state.user.is_demo else "Log out" }}</button>
       </form>
+      {% endif %}
       {% endif %}
     </nav>
   </header>

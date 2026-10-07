@@ -1,26 +1,40 @@
-# Clearbook
+# Clearbook -- Mac app (local edition)
 
-A multi-user expense tracker, built as a capstone project. Live at
-https://clearbook-capstone.vercel.app (auto-deploys on push to `main` of
-GitHub `SpagetBakemono/Clearbook-Capstone`).
+The local, single-user edition of Clearbook, packaged as a double-click Mac
+app. It was forked from the capstone website (../Expense-Tracker-Capstone,
+live on Vercel), which must stay untouched from here. The same code still
+supports the website's multi-user mode with `CLEARBOOK_LOCAL=0`, and the
+tests use that mode.
 
-## Architecture
+## How the local edition works
 
-- FastAPI app with server-rendered Jinja pages, deployed on **Vercel**'s
-  Python runtime as one serverless function (`api/index.py`, routed by the
-  legacy `builds` + `routes` in `vercel.json` -- a `rewrites` rule handed
-  FastAPI the rewritten path and every page 404'd).
-- **Neon Postgres** (Vercel Storage, connected with prefix `DATABASE`, so
-  `DATABASE_URL` is set) holds everyone's data. psycopg 3 + `NullPool`
-  (serverless). `app/database.py` refuses to start on Vercel without
-  `DATABASE_URL`; locally it falls back to a throwaway `dev.db` (SQLite).
-- **Plaid Sandbox only, with each user's own keys** (entered at
-  `/setup/plaid`, secret Fernet-encrypted on `User`). Clearbook has no
-  Plaid keys of its own -- never put Plaid keys in env or code. Every
-  `plaid_client` call takes the user's `PlaidCreds` (`creds_for(user)`).
-- Bank sync runs on login, on "Sync now", and right after "Connect a bank".
-  No background threads on Vercel (a local run still syncs every
-  `SYNC_INTERVAL_HOURS` in a thread).
+- **`app/local.py`** (runs from `app/__init__.py` before anything else):
+  - Data and secrets live in `~/Library/Application Support/Clearbook`
+    (folder 0700, `secrets.json` 0600, `clearbook.db` SQLite).
+  - The secrets are generated on first launch.
+  - Explicit env vars win; `CLEARBOOK_DATA_DIR` overrides the folder.
+- **No login:** `current_user` returns `local_user(db)`, the single local
+  user. Login, signup, landing, demo and logout redirect to `/`.
+- **Plaid:** each user picks **Sandbox or Production** (`User.plaid_env`,
+  `PlaidCreds.env`). Production is allowed only in local mode.
+- **Bank sync** runs in a background thread on launch and every
+  `SYNC_INTERVAL_HOURS` (the website has no thread).
+- **Quit:**
+  - The top bar's **Quit** (`POST /quit`) stops the process.
+  - `GET /healthz` lets the launcher detect a running copy.
+- **The Mac app:**
+  - `clearbook_app.py` is the launcher: if Clearbook is already running,
+    it just opens the browser; otherwise it starts uvicorn on 127.0.0.1
+    (port 8736-8745) and opens the browser.
+  - `Clearbook.spec` (PyInstaller) builds a self-contained app with no
+    Dock icon (`LSUIElement`).
+  - `./build_mac_app.sh` runs the tests, then builds `dist/Clearbook.app`
+    and `dist/Clearbook-mac.zip`.
+- **Templates and static files** are located from `app/templating.APP_DIR`
+  (absolute paths), because the packaged app doesn't run from the project
+  folder.
+- **Tests** (`tests/conftest.py`) point the data folder at a temp
+  directory. Never let a test touch the real one.
 
 # Working conventions
 
@@ -30,11 +44,10 @@ stale.
 ## Git workflow
 
 - Commit directly to `main`; no feature branches or PRs (user preference).
-  Pushing deploys.
 - Split commits by logical concern; verify with `git diff --cached`.
-- Before every push: run the tests, start the server, hit `/landing`, `/`,
-  `/trends`, `/accounts`, `/manual` (logged in, e.g. via the demo), and
-  check the rendered content where a change could break it.
+- Before committing: run the tests, then run from source with a throwaway
+  `CLEARBOOK_DATA_DIR` and hit `/`, `/trends`, `/accounts`, `/manual`. Rebuild
+  the app and smoke-test `dist/Clearbook.app` before sharing a new build.
 - Scan the diff for secrets before pushing. The repo is public.
 - Never commit `.env`, `vercel-secrets.local.txt` or any `*.db` (all
   gitignored).

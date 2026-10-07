@@ -1,3 +1,4 @@
+import os
 import re
 import time
 from collections import defaultdict, deque
@@ -23,6 +24,7 @@ from app.auth import (
     verify_password,
 )
 from app.database import get_db
+from app.local import is_local
 from app.demo import create_demo_user, delete_demo_users, delete_stale_demo_users
 from app.models import User
 from app.plaid_client import PlaidCreds, create_link_token, describe_error
@@ -54,6 +56,8 @@ def _end_demo_if_any(request: Request, db: Session) -> None:
 
 @router.get("/landing")
 def landing(request: Request, db: Session = Depends(get_db)):
+    if is_local():
+        return RedirectResponse(url="/", status_code=303)
     return _home_if_logged_in(request, db) or templates.TemplateResponse(
         request, "landing.html", {"demo_busy": request.query_params.get("demo") == "busy"}
     )
@@ -61,6 +65,8 @@ def landing(request: Request, db: Session = Depends(get_db)):
 
 @router.get("/login")
 def login_form(request: Request, db: Session = Depends(get_db)):
+    if is_local():
+        return RedirectResponse(url="/", status_code=303)
     return _home_if_logged_in(request, db) or templates.TemplateResponse(request, "login.html", {})
 
 
@@ -72,6 +78,9 @@ def login(
     password: str = Form(""),
     db: Session = Depends(get_db),
 ):
+    if is_local():
+        return RedirectResponse(url="/", status_code=303)
+
     def fail(message: str):
         return templates.TemplateResponse(
             request, "login.html", {"error": message, "email": email}, status_code=400
@@ -94,6 +103,8 @@ def login(
 
 @router.get("/signup")
 def signup_form(request: Request, db: Session = Depends(get_db)):
+    if is_local():
+        return RedirectResponse(url="/", status_code=303)
     return _home_if_logged_in(request, db) or templates.TemplateResponse(request, "signup.html", {})
 
 
@@ -105,6 +116,9 @@ def signup(
     confirm: str = Form(""),
     db: Session = Depends(get_db),
 ):
+    if is_local():
+        return RedirectResponse(url="/", status_code=303)
+
     def fail(message: str):
         return templates.TemplateResponse(
             request, "signup.html", {"error": message, "email": email}, status_code=400
@@ -147,6 +161,8 @@ def _client_ip(request: Request) -> str:
 @router.post("/demo")
 def start_demo(request: Request, db: Session = Depends(get_db)):
     """A fresh, private demo account full of made-up data (app/demo.py)."""
+    if is_local():  # the demo is a website feature
+        return RedirectResponse(url="/", status_code=303)
     delete_stale_demo_users(db)
     starts = _demo_starts[_client_ip(request)]
     cutoff = time.monotonic() - 3600
@@ -163,6 +179,8 @@ def start_demo(request: Request, db: Session = Depends(get_db)):
 
 @router.post("/logout")
 def logout(request: Request, db: Session = Depends(get_db)):
+    if is_local():
+        return RedirectResponse(url="/", status_code=303)
     user = current_user(request, db)
     if user is not None and user.is_demo:
         delete_demo_users(db, [user.id])  # a finished demo has no further use
@@ -182,10 +200,10 @@ def _friendly_plaid_error(e: Exception) -> str:
     if code in ("INVALID_API_KEYS", "INVALID_CLIENT_ID", "INVALID_SECRET"):
         return (
             "Plaid didn't accept those keys. Check you copied the Client ID and the "
-            "Sandbox secret (not the Production one) from the same team."
+            "secret for the environment you picked (Sandbox or Production)."
         )
     if code == "UNAUTHORIZED_ENVIRONMENT":
-        return "Those keys aren't enabled for Sandbox. Copy the Sandbox secret from the Plaid dashboard."
+        return "Those keys aren't enabled for that environment. Check the Sandbox / Production choice matches the secret you copied."
     return "Couldn't reach Plaid to check the keys. Try again in a moment."
 
 
@@ -196,7 +214,8 @@ def plaid_setup_form(request: Request, user: User = Depends(require_user)):
     return templates.TemplateResponse(
         request,
         "plaid_setup.html",
-        {"has_keys": bool(user.plaid_secret), "client_id": user.plaid_client_id},
+        {"has_keys": bool(user.plaid_secret), "client_id": user.plaid_client_id,
+         "plaid_env": user.plaid_env or "sandbox", "allow_production": is_local()},
     )
 
 
@@ -205,18 +224,22 @@ def plaid_setup(
     request: Request,
     client_id: str = Form(""),
     secret: str = Form(""),
+    env: str = Form("sandbox"),
     user: User = Depends(require_user),
     db: Session = Depends(get_db),
 ):
     if user.is_demo:
         return RedirectResponse(url="/", status_code=303)
     client_id, secret = client_id.strip(), secret.strip()
+    # Real banks only in the local edition (the website is Sandbox-only).
+    env = "production" if (env == "production" and is_local()) else "sandbox"
 
     def fail(message: str):
         return templates.TemplateResponse(
             request,
             "plaid_setup.html",
-            {"error": message, "client_id": client_id, "has_keys": bool(user.plaid_secret)},
+            {"error": message, "client_id": client_id, "has_keys": bool(user.plaid_secret),
+             "plaid_env": env, "allow_production": is_local()},
             status_code=400,
         )
 
@@ -226,11 +249,35 @@ def plaid_setup(
     # Prove the keys work before saving them: a link token is the cheapest
     # call that needs a valid client ID + Sandbox secret pair.
     try:
-        create_link_token(PlaidCreds(client_id, secret), f"clearbook-user-{user.id}")
+        create_link_token(PlaidCreds(client_id, secret, env), f"clearbook-user-{user.id}")
     except Exception as e:  # Plaid rejected them, or network trouble
         return fail(_friendly_plaid_error(e))
 
     user.plaid_client_id = client_id
     user.plaid_secret = encrypt_token(secret)
+    user.plaid_env = env
     db.commit()
     return RedirectResponse(url="/", status_code=303)
+
+
+# ---- Local edition: quit and health check -----------------------------------
+
+@router.get("/healthz")
+def healthz():
+    """Lets the Mac launcher tell whether Clearbook is already running."""
+    return {"app": "clearbook"}
+
+
+@router.post("/quit")
+def quit_app(request: Request):
+    """The Quit button: shut the local server down a moment after this
+    page is sent. Website edition: not available."""
+    if not is_local():
+        return RedirectResponse(url="/", status_code=303)
+    import threading
+
+    threading.Timer(0.5, lambda: os._exit(0)).start()
+    return templates.TemplateResponse(
+        request, "error.html",
+        {"title": "Clearbook has quit", "message": "Your data is saved. You can close this tab; open Clearbook again any time."},
+    )

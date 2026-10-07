@@ -76,6 +76,8 @@ class User(Base):
 
     plaid_client_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     plaid_secret: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # "sandbox" (test banks) or "production" (real banks).
+    plaid_env: Mapped[str] = mapped_column(String(16), default="sandbox")
 
     accounts: Mapped[list["Account"]] = relationship(back_populates="user")
 

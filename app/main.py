@@ -16,7 +16,7 @@ from app.database import ON_VERCEL, Base, SessionLocal, engine
 from app.plaid_sync import sync_periodically
 from app.routers import accounts, auth, dashboard, imports, plaid_routes, transactions, trends
 from app.services import seed_default_categories
-from app.templating import templates
+from app.templating import APP_DIR, templates
 
 # No interactive API docs -- nothing uses them, and they'd publish the
 # full endpoint map to anything that can reach the server.
@@ -133,7 +133,7 @@ for var in ("VERCEL_URL", "VERCEL_BRANCH_URL", "VERCEL_PROJECT_PRODUCTION_URL"):
 _allowed_hosts += [h.strip() for h in os.getenv("ALLOWED_HOSTS", "").split(",") if h.strip()]
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=_allowed_hosts)
 
-app.mount("/static", StaticFiles(directory="app/static"), name="static")
+app.mount("/static", StaticFiles(directory=os.path.join(APP_DIR, "static")), name="static")
 
 app.include_router(auth.router)
 app.include_router(dashboard.router)

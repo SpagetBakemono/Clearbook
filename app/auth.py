@@ -22,6 +22,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.local import is_local, local_user
 from app.models import User
 
 # scrypt cost: ~16MB memory, tens of ms per check -- slow enough to make
@@ -71,6 +72,8 @@ def log_out(request: Request) -> None:
 
 
 def current_user(request: Request, db: Session) -> User | None:
+    if is_local():  # one person per machine: no login
+        return local_user(db)
     user_id = request.session.get("user_id")
     if not isinstance(user_id, int):
         return None

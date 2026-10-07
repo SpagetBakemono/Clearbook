@@ -9,16 +9,20 @@ import os
 
 from fastapi.templating import Jinja2Templates
 
+from app.local import is_local
 
-templates = Jinja2Templates(directory="app/templates")
+
+APP_DIR = os.path.dirname(os.path.abspath(__file__))
+templates = Jinja2Templates(directory=os.path.join(APP_DIR, "templates"))
 
 
 def static_version(filename: str) -> str:
-    path = os.path.join("app/static", filename)
+    path = os.path.join(APP_DIR, "static", filename)
     return str(int(os.path.getmtime(path)))
 
 
 templates.env.globals["static_version"] = static_version
+templates.env.globals["is_local"] = is_local
 
 
 def money(value, signed: bool = False) -> str:
