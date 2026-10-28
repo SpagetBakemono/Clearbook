@@ -7,6 +7,7 @@ stored as a running counter on Account. For a personal-scale dataset this
 is fast enough, and it avoids an entire class of bugs where a stored
 balance drifts out of sync after an edit or delete.
 """
+import json
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -22,6 +23,7 @@ from app.models import (
     CategoryKind,
     ImportCapture,
     ReimbursementStatus,
+    Setting,
     Transaction,
     TransactionType,
 )
@@ -33,7 +35,7 @@ from app.models import (
 # #FFFFFF) and a dark set (validated on #172231) -- see --cat-N in
 # style.css. All checks pass for *adjacent* slots, which is why the charts
 # stack series in this fixed order.
-CATEGORY_COLOR_SLOTS = [f"var(--cat-{i})" for i in range(1, 9)]  # values in style.css, per theme
+CATEGORY_COLOR_SLOTS = [f"var(--cat-{i})" for i in range(1, 12)]  # values in style.css, per theme
 
 
 def get_account_balance(db: Session, account: Account) -> Decimal:
@@ -181,29 +183,78 @@ def get_month_summary(
         "living_net": living_income - living_expenses,
         "by_category": dict(sorted(by_category.items(), key=lambda kv: -kv[1])),
         "by_category_living": dict(sorted(by_category_living.items(), key=lambda kv: -kv[1])),
-        "transactions": sorted(txns, key=lambda t: t.date, reverse=True),
+        "transactions": sorted(txns, key=lambda t: (t.date, t.id), reverse=True),
     }
 
 
-def get_category_color_series(db: Session, kind: CategoryKind = CategoryKind.EXPENSE) -> list[dict]:
-    """Fixed {label, color, category_ids} assignment for the stacked trend
-    charts: the first 7 categories of `kind` (by id, i.e. creation order)
-    get a dedicated hue from CATEGORY_COLOR_SLOTS; every other category of
-    that kind folds into a shared "Other" bucket on the 8th. Fixed by
-    category id, never by how much each spent, so a category's color never
-    changes when the visible time range does."""
-    categories = db.scalars(select(Category).where(Category.kind == kind).order_by(Category.id)).all()
+# Every slot but the last is a dedicated hue; the last is the shared
+# "Other". 10 dedicated covers every seeded non-catch-all category.
+MAX_CHART_CATEGORIES = len(CATEGORY_COLOR_SLOTS) - 1
+# Categories that *are* the catch-all -- always folded into "Other",
+# never offered as their own series.
+CATCH_ALL_CATEGORY_NAMES = {"Other", "Other Income"}
+
+
+def _chart_categories_key(kind: CategoryKind, user_id: int) -> str:
+    return f"chart_categories_{kind.value.lower()}_{user_id}"
+
+
+def get_chart_category_choices(
+    db: Session, kind: CategoryKind, user_id: int
+) -> tuple[list[Category], set[int]]:
+    """The categories of `kind` that can get their own chart series (by
+    id), and which of them this user shows -- their saved pick from the
+    Trends "Categories" dropdown, or all of them."""
+    pickable = [
+        c for c in db.scalars(select(Category).where(Category.kind == kind).order_by(Category.id))
+        if c.name not in CATCH_ALL_CATEGORY_NAMES
+    ]
+    saved = db.get(Setting, _chart_categories_key(kind, user_id))
+    if saved is None:
+        return pickable, {c.id for c in pickable[:MAX_CHART_CATEGORIES]}
+    wanted = set(json.loads(saved.value))
+    return pickable, {c.id for c in pickable if c.id in wanted}
+
+
+def save_chart_categories(db: Session, kind: CategoryKind, category_ids: list[int], user_id: int) -> None:
+    pickable, _ = get_chart_category_choices(db, kind, user_id)
+    allowed = {c.id for c in pickable}
+    # Only as many as there are colors (only matters if categories are
+    # ever added past MAX_CHART_CATEGORIES).
+    chosen = sorted(i for i in set(category_ids) if i in allowed)[:MAX_CHART_CATEGORIES]
+    key = _chart_categories_key(kind, user_id)
+    row = db.get(Setting, key)
+    if row is None:
+        db.add(Setting(key=key, value=json.dumps(chosen)))
+    else:
+        row.value = json.dumps(chosen)
+    db.commit()
+
+
+def get_category_color_series(
+    db: Session, kind: CategoryKind = CategoryKind.EXPENSE, *, user_id: int
+) -> list[dict]:
+    """{label, color, category_ids} assignment for the stacked trend
+    charts: each shown category (see get_chart_category_choices) gets a
+    dedicated hue from CATEGORY_COLOR_SLOTS in id order; every other
+    category of that kind folds into a shared "Other" bucket on the last
+    slot. Assigned by category id, never by how much each spent, so a
+    category's color doesn't change when the visible time range does."""
+    all_ids = set(db.scalars(select(Category.id).where(Category.kind == kind)))
+    pickable, shown_ids = get_chart_category_choices(db, kind, user_id)
+    shown = [c for c in pickable if c.id in shown_ids]
 
     series = [
         {"label": c.name, "color": CATEGORY_COLOR_SLOTS[i], "category_ids": {c.id}}
-        for i, c in enumerate(categories[:7])
+        for i, c in enumerate(shown)
     ]
-    if len(categories) > 7:
+    folded = all_ids - shown_ids
+    if folded:
         series.append(
             {
                 "label": "Other",
-                "color": CATEGORY_COLOR_SLOTS[7],
-                "category_ids": {c.id for c in categories[7:]},
+                "color": CATEGORY_COLOR_SLOTS[MAX_CHART_CATEGORIES],
+                "category_ids": folded,
             }
         )
     return series
@@ -232,7 +283,7 @@ def get_monthly_category_trend(
     month's bar would silently come up short of the Dashboard's total."""
     end = start + relativedelta(months=months)
     spending = kind == CategoryKind.EXPENSE
-    series = get_category_color_series(db, kind)
+    series = get_category_color_series(db, kind, user_id=user_id)
     index_by_category_id = {cid: idx for idx, s in enumerate(series) for cid in s["category_ids"]}
     other_idx = next((i for i, s in enumerate(series) if s["label"] in ("Other", "Other Income")), None)
 

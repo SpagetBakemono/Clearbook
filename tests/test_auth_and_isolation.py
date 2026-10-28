@@ -638,3 +638,21 @@ def test_delete_account_removes_its_transactions(started):
     finally:
         con.close()
     assert "950.00" in c.get("/accounts").text
+
+
+def test_chart_category_picks_are_per_user(started):
+    a, b = client(), client()
+    signup(a, "picks-a@example.com")
+    signup(b, "picks-b@example.com")
+    assert "Categories" in a.get("/trends").text
+    con = sqlite3.connect(DB_PATH)
+    try:
+        food = con.execute("select id from categories where name='Food'").fetchone()[0]
+    finally:
+        con.close()
+    r = a.post("/trends/categories", data={"kind": "expense", "shown": [food], "start": "2026-08"},
+               follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"] == "/trends?start=2026-08"
+    count = lambda c: re.findall(r'cat-picker-count">([^<]*)', c.get("/trends").text)[0]
+    assert count(a) == "1/10"
+    assert count(b) == "10/10"  # B still sees every category

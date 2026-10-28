@@ -23,6 +23,7 @@
   --danger: #c93b3b;
   --expense: #b42f2f;        /* 6.2:1 on white */
   --income: #17795a;         /* 5.4:1 on white */
+  --transfer: #8a5d00;       /* amber; 5.8:1 on white, 5.2:1 on the page */
   --hover: rgba(19, 36, 59, 0.06);
   --banner-bg: #e6f2ee;
   --banner-border: #cfe5dc;
@@ -34,7 +35,8 @@
   /* Category colors for the stacked Trends charts (services.py emits
      var(--cat-N)); validated with the dataviz script on #ffffff. */
   --cat-1: #0d5c91; --cat-2: #2c9d90; --cat-3: #5c39b5; --cat-4: #77b30e;
-  --cat-5: #0e78e4; --cat-6: #1d8b65; --cat-7: #9e8bf7; --cat-8: #4a620b;
+  --cat-5: #0e78e4; --cat-6: #1d8b65; --cat-7: #9e8bf7; --cat-8: #b8327a;
+  --cat-9: #b5651d; --cat-10: #0891b2; --cat-11: #4a620b;
   --radius: 10px;
   /* Brand + headlines: the platform serif (New York on Apple devices,
      Georgia elsewhere) -- classy without downloading a web font. */
@@ -63,6 +65,7 @@
   --danger: #f28b8b;
   --expense: #f28b8b;        /* 6.8:1 on --surface */
   --income: #5fd0a3;         /* 8.4:1 on --surface */
+  --transfer: #e8b84a;       /* amber; 8.7:1 on --surface */
   --hover: rgba(255, 255, 255, 0.06);
   --banner-bg: #123129;
   --banner-border: #1d4a3d;
@@ -72,7 +75,8 @@
   --error-text: #f6b1b1;
   --shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
   --cat-1: #2777b3; --cat-2: #0fa99a; --cat-3: #8265e4; --cat-4: #6ea60b;
-  --cat-5: #0a72da; --cat-6: #1d966d; --cat-7: #9480eb; --cat-8: #5f7a1f;
+  --cat-5: #0a72da; --cat-6: #1d966d; --cat-7: #9480eb; --cat-8: #d0559a;
+  --cat-9: #c77a35; --cat-10: #1aa3c7; --cat-11: #5f7a1f;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -93,6 +97,7 @@
     --danger: #f28b8b;
     --expense: #f28b8b;        /* 6.8:1 on --surface */
     --income: #5fd0a3;         /* 8.4:1 on --surface */
+  --transfer: #e8b84a;       /* amber; 8.7:1 on --surface */
     --hover: rgba(255, 255, 255, 0.06);
     --banner-bg: #123129;
     --banner-border: #1d4a3d;
@@ -102,7 +107,8 @@
     --error-text: #f6b1b1;
     --shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
     --cat-1: #2777b3; --cat-2: #0fa99a; --cat-3: #8265e4; --cat-4: #6ea60b;
-    --cat-5: #0a72da; --cat-6: #1d966d; --cat-7: #9480eb; --cat-8: #5f7a1f;
+    --cat-5: #0a72da; --cat-6: #1d966d; --cat-7: #9480eb; --cat-8: #d0559a;
+  --cat-9: #c77a35; --cat-10: #1aa3c7; --cat-11: #5f7a1f;
   }
 }
 
@@ -564,6 +570,28 @@ button:hover { opacity: 0.9; }
 .balance-hero { margin-bottom: 20px; }
 .balance-hero .stat-label { min-height: 0; }
 .balance-hero-value { font-size: 34px; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+.balance-hero-head, .section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.section-head { margin: 28px 0 12px; }
+.section-head h2 { margin: 0; }
+/* Trends "Categories" dropdown. */
+.cat-picker { position: relative; }
+.cat-picker summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.cat-picker summary::-webkit-details-marker { display: none; }
+.cat-picker-count { color: var(--muted); font-variant-numeric: tabular-nums; }
+.cat-picker-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; min-width: 200px; display: flex; flex-direction: column; gap: 2px; padding: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
+.cat-picker-option { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; font-size: 14px; color: var(--text); cursor: pointer; text-transform: none; letter-spacing: 0; margin: 0; }
+.cat-picker-option:hover { background: var(--hover); }
+.cat-picker-option input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.cat-picker-menu .btn-sm { margin-top: 6px; }
+.balance-toggle { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; background: transparent; border: 1px solid var(--border); border-radius: 8px; color: var(--muted); cursor: pointer; }
+.balance-toggle:hover { color: var(--text); border-color: var(--muted); }
+.balance-toggle:focus-visible { outline: 3px solid var(--chart-line); outline-offset: 2px; }
+.balance-toggle svg { width: 16px; height: 16px; }
+.balance-toggle .icon-eye-off, .balance-mask { display: none; }
+:root[data-hide-balance] .balance-toggle .icon-eye { display: none; }
+:root[data-hide-balance] .balance-toggle .icon-eye-off { display: block; }
+:root[data-hide-balance] .balance-amount, :root[data-hide-balance] .balance-section { display: none; }
+:root[data-hide-balance] .balance-mask { display: inline; color: var(--muted); }
 
 /* Month + account in one fixed row: [<] [month] [>] [account]. Grid
    columns, so nothing resizes when the month or arrow state changes. */
@@ -663,3 +691,45 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-sp
 .link-button { background: none; border: none; padding: 0; width: auto; color: var(--link); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
 .link-button:hover { opacity: 1; text-decoration-thickness: 2px; }
 .link-button:focus-visible { outline: 3px solid var(--chart-line); outline-offset: 2px; border-radius: 3px; }
+
+/* Transfers (money moving between your own accounts) read amber: neither
+   spending (red) nor income (green). */
+.amount.transfer { color: var(--transfer); }
+.badge.badge-transfer { color: var(--transfer); border-color: var(--transfer); }
+
+/* Add/edit transaction form (_transaction_form.html). One gap spaces
+   every block evenly; toggle bars hold their radios inside. */
+.txn-form { gap: 16px; }
+.txn-form .segmented { margin: 0; }
+.segmented > input:checked + label { background: var(--accent-button); color: #ffffff; }
+.segmented > input:focus-visible + label, .chip-row input:focus-visible + .chip { outline: 3px solid var(--chart-line); outline-offset: 2px; }
+.amount-field { position: relative; }
+.amount-field input { height: 64px; font-size: 32px; font-weight: 500; text-align: center; font-variant-numeric: tabular-nums; padding: 0 40px; }
+.amount-prefix { position: absolute; left: 18px; top: 50%; transform: translateY(-50%); font-size: 22px; color: var(--muted); pointer-events: none; }
+.chip-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip-row > span { display: contents; }
+.chip { display: inline-flex; align-items: center; margin: 0; padding: 8px 16px; font-size: 13px; color: var(--secondary); border: 1px solid var(--border); border-radius: 999px; cursor: pointer; user-select: none; }
+.chip:hover { border-color: var(--muted); }
+.chip-row input:checked + .chip { background: var(--accent-button); border-color: var(--accent-button); color: #ffffff; }
+.form-actions { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.btn-danger-outline { background: transparent; color: var(--danger); border: 1px solid var(--error-border); }
+.btn-danger-outline:hover { background: var(--error-bg); opacity: 1; }
+/* Edit transaction: the card (and its heading) centered on the page. */
+.txn-page { max-width: 480px; margin: 0 auto; }
+
+/* Dashboard transactions as cards: what/where on the left, amount/date on
+   the right; the whole card opens the edit page. */
+.section-link { font-size: 14px; color: var(--muted); text-decoration: none; }
+.section-link:hover { color: var(--text); }
+.txn-list { display: flex; flex-direction: column; gap: 10px; }
+.txn-card { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 18px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); color: var(--text); text-decoration: none; }
+.txn-card:hover { border-color: var(--muted); }
+.txn-card:focus-visible { outline: 3px solid var(--chart-line); outline-offset: 2px; }
+.txn-card p { margin: 0; }
+.txn-main { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.txn-title { font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.txn-sub { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.txn-side { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.txn-side .amount { font-size: 16px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.badge.badge-pending { color: var(--accent); border-color: var(--accent); }
+#transactions { scroll-margin-top: 80px; }
