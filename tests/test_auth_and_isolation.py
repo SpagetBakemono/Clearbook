@@ -656,3 +656,55 @@ def test_chart_category_picks_are_per_user(started):
     count = lambda c: re.findall(r'cat-picker-count">([^<]*)', c.get("/trends").text)[0]
     assert count(a) == "1/10"
     assert count(b) == "10/10"  # B still sees every category
+
+
+def test_oddly_labeled_card_payment_pairs_only_within_a_user(started):
+    """BofA posts its own card payment on checking as a plain expense; the
+    card's payment credit later converts it to a transfer -- but only
+    ever the same user's checking row."""
+    from datetime import date
+    from decimal import Decimal as D
+    from unittest.mock import patch
+
+    import app.plaid_sync as ps
+    from app.database import SessionLocal
+    from app.models import Account, AccountType, Transaction, TransactionType, User
+
+    db = SessionLocal()
+    ua = User(email="odd-a@iso.test", password_hash="x", password_salt="y",
+              plaid_client_id="cid-a", plaid_secret="enc-a")
+    ub = User(email="odd-b@iso.test", password_hash="x", password_salt="y",
+              plaid_client_id="cid-b", plaid_secret="enc-b")
+    db.add_all([ua, ub]); db.commit()
+    acct = lambda u, name, kind: Account(user_id=u.id, name=name, type=kind, opening_balance=D(0),
+                                         opening_balance_date=date(2026, 9, 1),
+                                         plaid_access_token="tok", plaid_cursor="c")
+    a_chk, a_card = acct(ua, "A Checking", AccountType.CHECKING), acct(ua, "A Card", AccountType.CREDIT_CARD)
+    b_card = acct(ub, "B Card", AccountType.CREDIT_CARD)
+    db.add_all([a_chk, a_card, b_card]); db.commit()
+    # A's checking already posted the payment as an expense (odd bank label).
+    db.add(Transaction(date=date(2026, 9, 20), amount=D("77.77"), type=TransactionType.EXPENSE,
+                       account_id=a_chk.id, plaid_transaction_id="odd-a-chk-pay", note="BofA payment"))
+    db.commit()
+
+    credit = lambda pid: dict(plaid_id=pid, pending_plaid_id=None, date=date(2026, 9, 21), amount=D("77.77"),
+                              outflow=False, merchant="PAYMENT - THANK YOU", pending=False,
+                              category_primary="LOAN_PAYMENTS",
+                              category_detailed="LOAN_PAYMENTS_CREDIT_CARD_PAYMENT")
+
+    def sync(account, pid):
+        res = dict(added=[credit(pid)], modified=[], removed=[], next_cursor="c2")
+        with patch.object(ps, "sync_transactions", return_value=res), \
+             patch.object(ps, "get_balance", return_value=None), \
+             patch.object(ps, "decrypt_token", return_value="tok"):
+            ps.sync_plaid_account(db, account)
+
+    sync(b_card, "odd-b-card-credit")  # another user's identical payment
+    row = db.query(Transaction).filter_by(note="BofA payment").one()
+    assert row.type == TransactionType.EXPENSE and row.to_account_id is None, "converted another user's row"
+
+    sync(a_card, "odd-a-card-credit")  # A's own card
+    db.refresh(row)
+    assert row.type == TransactionType.TRANSFER and row.to_account_id == a_card.id
+    assert not row.is_refund
+    db.close()
