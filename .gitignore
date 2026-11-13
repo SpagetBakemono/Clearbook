@@ -10,3 +10,4 @@ dev.db
 vercel-secrets.local.txt
 build/
 dist/
+neon.local.txt
