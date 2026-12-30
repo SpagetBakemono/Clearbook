@@ -78,7 +78,7 @@ def txn_id_by_note(note):
 
 def test_logged_out_pages_redirect_to_landing(started):
     c = client()
-    for path in ["/", "/trends", "/accounts", "/manual"]:
+    for path in ["/", "/trends", "/flow", "/accounts", "/manual"]:
         r = c.get(path, follow_redirects=False)
         assert r.status_code == 303 and r.headers["location"] == "/landing", path
     for path in ["/landing", "/login", "/signup"]:
@@ -708,3 +708,81 @@ def test_oddly_labeled_card_payment_pairs_only_within_a_user(started):
     assert row.type == TransactionType.TRANSFER and row.to_account_id == a_card.id
     assert not row.is_refund
     db.close()
+
+
+# ---------------------------------------------------------------- flow + budget
+
+def test_flow_and_budget_are_per_user(started):
+    owner, other = client(), client()
+    signup(owner, "flow-owner@example.com")
+    signup(other, "flow-other@example.com")
+    add_txn(owner, add_account(owner, "FlowBank"), "flow-secret", amount="777.77")
+    add_account(other, "OtherBank")
+
+    assert "777.77" in owner.get("/flow?month=all").text
+    assert "777.77" not in other.get("/flow?month=all").text
+
+    r = owner.post("/budget", data={"month": "2026-09", "amount": "3,210"}, follow_redirects=False)
+    assert r.status_code == 303
+    assert "$3,210.00" in owner.get("/flow?month=2026-09").text
+    assert "$3,210.00" in owner.get("/flow").text  # carries on to later months
+    assert "$3,210.00" not in other.get("/flow").text
+
+
+def test_budget_changes_only_later_months_and_rejects_junk(started):
+    from datetime import date
+    from decimal import Decimal
+
+    from app.database import SessionLocal
+    from app.services import get_budget, save_budget
+
+    db = SessionLocal()
+    try:
+        save_budget(db, date(2026, 3, 1), Decimal("100.00"), 9001)
+        save_budget(db, date(2026, 5, 1), Decimal("200.00"), 9001)
+        save_budget(db, date(2026, 6, 1), None, 9001)
+        got = [get_budget(db, date(2026, m, 1), 9001) for m in range(2, 8)]
+        assert got == [None, Decimal("100.00"), Decimal("100.00"), Decimal("200.00"), None, None]
+    finally:
+        db.close()
+
+    c = client()
+    signup(c, "junk-budget@example.com")
+    for bad in ["abc", "-5", "NaN", "1e40"]:
+        assert c.post("/budget", data={"month": "2026-09", "amount": bad}).status_code == 400, bad
+
+
+def test_flow_sides_balance(started):
+    from datetime import date
+    from decimal import Decimal
+
+    from app.database import SessionLocal
+    from app.models import Account, Category, Transaction
+    from app.services import get_money_flow
+    from sqlalchemy import select
+
+    db = SessionLocal()
+    try:
+        account = Account(user_id=9002, name="A", type="CHECKING", opening_balance=0,
+                          opening_balance_date=date(2026, 1, 1))
+        db.add(account)
+        db.flush()
+        food = db.scalar(select(Category).where(Category.name == "Food"))
+
+        def txn(type_, amount, **kw):
+            db.add(Transaction(account_id=account.id, date=date(2026, 2, 3), type=type_, amount=Decimal(amount), **kw))
+
+        txn("INCOME", "50")
+        txn("INCOME", "20", is_refund=True)  # uncategorized payback
+        txn("EXPENSE", "100", category_id=food.id)
+        txn("EXPENSE", "300", category_id=food.id, exclude_from_living=True)
+        db.flush()
+        flow = get_money_flow(db, date(2026, 2, 1), date(2026, 3, 1), user_id=9002)
+        assert {s["label"]: s["value"] for s in flow["sources"]} == {
+            "Other Income": 50, "Paybacks": 20, "From savings": 330}
+        assert flow["living"] == [{"label": "Food", "value": 100}]
+        assert flow["non_living"] == [{"label": "Food", "value": 300}]
+        assert flow["total"] == 400 and flow["saved"] == 0
+    finally:
+        db.rollback()
+        db.close()

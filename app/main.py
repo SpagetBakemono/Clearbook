@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 
 from app.database import ON_VERCEL, Base, SessionLocal, engine
 from app.plaid_sync import sync_periodically
-from app.routers import accounts, auth, dashboard, imports, plaid_routes, transactions, trends
+from app.routers import accounts, auth, dashboard, flow, imports, plaid_routes, transactions, trends
 from app.services import seed_default_categories
 from app.templating import APP_DIR, templates
 
@@ -140,6 +140,7 @@ app.include_router(dashboard.router)
 app.include_router(accounts.router)
 app.include_router(transactions.router)
 app.include_router(trends.router)
+app.include_router(flow.router)
 app.include_router(imports.router)
 app.include_router(plaid_routes.router)
 

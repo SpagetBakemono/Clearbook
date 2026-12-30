@@ -8,6 +8,7 @@ nothing in the URL ever changes to tell them the file did.
 import os
 
 from fastapi.templating import Jinja2Templates
+from markupsafe import Markup
 
 from app.local import is_local
 
@@ -34,3 +35,26 @@ def money(value, signed: bool = False) -> str:
 
 
 templates.env.filters["money"] = money
+
+
+def money_split(value, signed: bool = False) -> Markup:
+    """The money filter with the cents in their own span, so big figures
+    can dim them."""
+    dollars, cents = money(value, signed).split(".")
+    return Markup('{}<span class="cents">.{}</span>').format(dollars, cents)
+
+
+templates.env.filters["money_split"] = money_split
+
+
+# Drawn card faces (.face-* in style.css), picked by a word in the account's
+# name. Anything else gets one of three plain faces.
+CARD_FACES = [("gold", "gold"), ("columbia", "columbia")]
+
+
+def card_face(account) -> str:
+    name = account.name.lower()
+    return next((face for word, face in CARD_FACES if word in name), f"plain-{account.id % 3}")
+
+
+templates.env.filters["card_face"] = card_face

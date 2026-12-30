@@ -46,7 +46,7 @@ stale.
 - Commit directly to `main`; no feature branches or PRs (user preference).
 - Split commits by logical concern; verify with `git diff --cached`.
 - Before committing: run the tests, then run from source with a throwaway
-  `CLEARBOOK_DATA_DIR` and hit `/`, `/trends`, `/accounts`, `/manual`. Rebuild
+  `CLEARBOOK_DATA_DIR` and hit `/`, `/trends`, `/flow`, `/accounts`, `/manual`. Rebuild
   the app and smoke-test `dist/Clearbook.app` before sharing a new build.
 - Scan the diff for secrets before pushing. The repo is public.
 - Never commit `.env`, `vercel-secrets.local.txt` or any `*.db` (all
@@ -62,7 +62,7 @@ stale.
 ## App structure
 
 - All routers share one `Jinja2Templates` instance from `app/templating.py`
-  (globals `static_version()`; filter `money`).
+  (globals `static_version()`; filters `money`, `money_split`).
 - Query params that can arrive as `""` (a `<select>`'s "All" option) are
   typed `str | None` and parsed manually -- FastAPI 422s on `""` for `int`.
 
@@ -126,6 +126,10 @@ stale.
     fold into "Other".
   - Series stack in a fixed order, because the palette was validated for
     *adjacent* slots only.
+- **Flow** (`/flow`, `get_money_flow`): Sankey whose two sides always sum to
+  `total`; a category refunded past zero enters on the left as "Paybacks".
+- **Budget:** one living amount per month in `settings`
+  (`living_budgets_<user_id>`); the latest one at or before a month applies.
 - **"Living" vs "Total":** `exclude_from_living` marks one-offs. The form
   checkbox is worded positively ("Counts as living …").
 - **"Typical month"** averages *complete* months only (`_trailing_average`).
@@ -168,7 +172,7 @@ stale.
   - Every chart has a real Y-axis.
 - **Forms:** every input and select is 44px tall, flat, with a drawn
   chevron.
-- **Nav:** Dashboard > Trends > Accounts > Manual. Living comes first in
+- **Nav:** Dashboard > Trends > Flow > Accounts > Manual. Living comes first in
   Living/Total toggles.
 - The user prefers **few words** in the UI; don't add explanatory copy
   unprompted.
