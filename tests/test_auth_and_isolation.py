@@ -786,3 +786,52 @@ def test_flow_sides_balance(started):
     finally:
         db.rollback()
         db.close()
+
+
+# ---------------------------------------------------------------- transfers
+
+def test_transfer_needs_two_accounts_and_keeps_bank_id_on_receiving_side(started):
+    c = client()
+    signup(c, "transfer@example.com")
+    checking = add_account(c, "PayFrom")
+    card = add_account(c, "PayTo", type_="credit_card")
+    add_txn(c, card, "card-autopay", amount="55.00", type_="income")
+    txn = txn_id_by_note("card-autopay")
+    con = sqlite3.connect(DB_PATH)
+    con.execute("update transactions set plaid_transaction_id='card-side' where id=?", (txn,))
+    con.commit()
+    form = {"type": "transfer", "date": "2026-09-15", "amount": "55.00", "note": "card-autopay", "to_account_id": card}
+
+    # From the card to itself would cancel out and hide the payment.
+    assert c.post(f"/transactions/{txn}/edit", data={**form, "account_id": card}).status_code == 400
+    assert c.post("/transactions", data={**form, "account_id": card}).status_code == 400
+
+    r = c.post(f"/transactions/{txn}/edit", data={**form, "account_id": checking}, follow_redirects=False)
+    assert r.status_code == 303
+    row = con.execute(
+        "select account_id, to_account_id, plaid_transaction_id, plaid_pair_transaction_id from transactions where id=?",
+        (txn,),
+    ).fetchone()
+    con.close()
+    assert row == (checking, card, None, "card-side")
+
+    # The paying side then syncs three days later: same row, not a second one.
+    from datetime import date
+    from decimal import Decimal
+
+    from app.database import SessionLocal
+    from app.models import Account, Transaction
+    from app.plaid_sync import _apply_added
+    from sqlalchemy import func, select
+
+    db = SessionLocal()
+    try:
+        t = {"plaid_id": "bank-side", "pending_plaid_id": None, "pending": False, "outflow": True,
+             "date": date(2026, 9, 18), "amount": Decimal("55.00"), "merchant": "ACH PMT",
+             "category_detailed": "LOAN_PAYMENTS_CREDIT_CARD_PAYMENT", "category_primary": "LOAN_PAYMENTS"}
+        assert _apply_added(db, db.get(Account, checking), t, False) is False
+        assert db.scalar(select(func.count()).where(Transaction.account_id == checking)) == 1
+        assert db.get(Transaction, txn).plaid_transaction_id == "bank-side"
+    finally:
+        db.rollback()
+        db.close()

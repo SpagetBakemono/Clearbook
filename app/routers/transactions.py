@@ -62,6 +62,13 @@ def manual_page(request: Request, db: Session, user: User):
     )
 
 
+def _check_two_accounts(account_id: int, to_account_id: int | None) -> None:
+    """A transfer from an account to itself cancels out, silently hiding
+    the money that moved."""
+    if account_id == to_account_id:
+        raise HTTPException(status_code=400, detail="Choose two different accounts.")
+
+
 @router.get("/manual")
 def manual(request: Request, user: User = Depends(require_user), db: Session = Depends(get_db)):
     return manual_page(request, db, user)
@@ -102,6 +109,7 @@ def create_transaction(
     txn_type = TransactionType(type)
     to_id = int(to_account_id) if (txn_type == TransactionType.TRANSFER and to_account_id) else None
     _require_own_accounts(db, user, account_id, to_id)
+    _check_two_accounts(account_id, to_id)
 
     txn = Transaction(
         date=date.fromisoformat(date_),
@@ -165,6 +173,12 @@ def update_transaction(
     txn_type = TransactionType(type)
     to_id = int(to_account_id) if (txn_type == TransactionType.TRANSFER and to_account_id) else None
     _require_own_accounts(db, user, account_id, to_id)
+    _check_two_accounts(account_id, to_id)
+    if txn.type == TransactionType.INCOME and to_id == txn.account_id and not txn.plaid_pair_transaction_id:
+        # Money the bank showed arriving here is really a transfer in (a
+        # card payment). Its bank id belongs to the receiving side, which
+        # leaves the paying side free to be matched when that one syncs.
+        txn.plaid_pair_transaction_id, txn.plaid_transaction_id = txn.plaid_transaction_id, None
 
     was_reimbursable = txn.reimbursable
 
